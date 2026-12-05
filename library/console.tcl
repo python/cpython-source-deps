@@ -201,7 +201,10 @@ proc ::tk::ConsoleInit {} {
     if {[tk windowingsystem] ne "aqua"} {
 	# Subtle work-around to erase the '% ' that tclMain.c prints out
 	after idle [subst -nocommand {
-	    if {[$con get 1.0 output] eq "% "} { $con delete 1.0 output }
+	    # The application may have been destroyed in the meantime
+	    catch {
+		if {[$con get 1.0 output] eq "% "} { $con delete 1.0 output }
+	    }
 	}]
     }
 }
@@ -371,9 +374,9 @@ proc ::tk::console::Cut {w} {
     }
 }
 # Paste text from the clipboard
-proc ::tk::console::Paste {w} {
+proc ::tk::console::Paste {w {selection CLIPBOARD}} {
     catch {
-	set clip [::tk::GetSelection $w CLIPBOARD]
+	set clip [::tk::GetSelection $w $selection]
 	set list [split $clip \n\r]
 	tk::ConsoleInsert $w [lindex $list 0]
 	foreach x [lrange $list 1 end] {
@@ -476,6 +479,8 @@ proc ::tk::ConsoleBind {w} {
 	if {[%W compare insert > promptEnd]} {
 	    ::tk::console::Expand %W
 	}
+	# Do not move the focus to the scrollbar. [Bug 9474bd2705]
+	break
     }
     bind Console <<Console_ExpandFile>> {
 	if {[%W compare insert > promptEnd]} {
@@ -600,6 +605,8 @@ proc ::tk::ConsoleBind {w} {
     bind Console <<Cut>> { ::tk::console::Cut %W }
     bind Console <<Copy>> { ::tk::console::Copy %W }
     bind Console <<Paste>> { ::tk::console::Paste %W }
+    # Paste on the input line regardless of the pointer position. [Bug 3295436]
+    bind Console <<PasteSelection>> { ::tk::console::Paste %W PRIMARY }
 
     bind Console <<Console_FontSizeIncr>> {
 	set size [font configure TkConsoleFont -size]

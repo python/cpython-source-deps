@@ -259,7 +259,10 @@ test unixbutton-2.1 {disabled coloring check, bug 669595} -constraints {
     deleteWindows
     catch {unset value}
 } -body {
-    # this was just a visual bug, but at least this shows the visual
+    #
+    # This test is only meant to show an appearance-related bug. It doesn't
+    # FAIL if the bug is present.
+    #
     set on 1
     set off 0
     label .l -text "The following widgets should\
@@ -282,11 +285,35 @@ test unixbutton-2.1 {disabled coloring check, bug 669595} -constraints {
     radiobutton .rb3 -anchor w -state disabled \
 	-text Selected -variable on -value 1 -disabledforeground ""
     pack .l .cb0 .cb1 .cb2 .cb3 .rb0 .rb1 .rb2 .rb3 -side top -fill x
-    after 400
+    pause -eyefriendly 5000
     set on
 } -cleanup {
     deleteWindows
 } -result 1
+
+test unixbutton-3.1 {TkpDisplayButton: huge widget, bug bffa794b1b} -constraints {
+    unix
+} -setup {
+    deleteWindows
+} -body {
+    # Each widget is huge in one direction only: a widget huge in both
+    # directions needs a 32767x32767 pixmap, which can lock up the system.
+    label .w -text Wide -padx 20000
+    label .h -text Tall -pady 20000
+    label .ww -text Wide -padx 40000
+    label .hh -text Tall -pady 40000
+    # Place them, so that the toplevel is not resized beyond the 16-bit
+    # limit of X window sizes.
+    place .w -x 0 -y 0
+    place .h -x 0 -y 0
+    place .ww -x 0 -y 0
+    place .hh -x 0 -y 0
+    update
+    list [expr {[winfo width .w] > 40000}] [expr {[winfo height .h] > 40000}] \
+	    [expr {[winfo width .ww] > 65536}] [expr {[winfo height .hh] > 65536}]
+} -cleanup {
+    deleteWindows
+} -result {1 1 1 1}
 
 #
 # TESTFILE CLEANUP

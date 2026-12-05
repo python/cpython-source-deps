@@ -22,10 +22,16 @@
  * Declarations of static variables used in this file.
  */
 
-static int captured = 0;		/* 1 if mouse is currently captured. */
 static TkWindow *keyboardWinPtr = NULL; /* Current keyboard grab window. */
 static Tcl_TimerToken mouseTimer;	/* Handle to the latest mouse timer. */
-static int mouseTimerSet = 0;		/* 1 if the mouse timer is active. */
+static bool mouseTimerSet = false;	/* true if the mouse timer is active. */
+static int pointerSuspended = 0;	/* Non-zero while a native popup menu is
+					 * tracked; pointer events are ignored. */
+static bool captured = false;		/* true if mouse is currently captured. */
+static unsigned int nonClientButtons = 0;
+					/* Buttons pressed in the non-client area
+					 * of a toplevel and still down. They are
+					 * ignored until released. [Bug 1391053] */
 
 /*
  * Forward declarations of procedures used in this file.
@@ -119,6 +125,9 @@ TkWinPointerEvent(
     int state;
     Tk_Window tkwin;
 
+    if (pointerSuspended) {
+	return;
+    }
     pos.x = x;
     pos.y = y;
 
@@ -143,17 +152,74 @@ TkWinPointerEvent(
     }
     tkwin = Tk_HWNDToWindow(hwnd);
 
-    state = TkWinGetModifierState();
+    state = (int)TkWinGetPointerState();
 
     Tk_UpdatePointer(tkwin, pos.x, pos.y, state);
 
     if ((captured || tkwin) && !mouseTimerSet) {
-	mouseTimerSet = 1;
+	mouseTimerSet = true;
 	mouseTimer = Tcl_CreateTimerHandler(MOUSE_TIMER_INTERVAL,
 		MouseTimerProc, NULL);
     }
 }
 
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWinNonClientButtons --
+ *
+ *	This procedure is called after a mouse button was pressed in the
+ *	non-client area of a toplevel (title bar, border) and processed by
+ *	the default window procedure. The buttons which are still down are
+ *	ignored until they are released, so that a double-click on the title
+ *	bar which maximizes or closes the window does not produce a button
+ *	press in the Tk window which is now under the pointer. As on X11,
+ *	such clicks belong to the window manager. [Bug 1391053]
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	Changes the state reported by TkWinGetPointerState.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWinNonClientButtons(
+    unsigned int buttons)	/* Buttons pressed in the non-client area,
+				 * or 0 if a new press is in the client
+				 * area. */
+{
+    nonClientButtons = buttons & ALL_BUTTONS;
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWinGetPointerState --
+ *
+ *	Return the modifier state as of the last message, without the
+ *	buttons pressed in the non-client area of a toplevel.
+ *
+ * Results:
+ *	Returns the X modifier mask.
+ *
+ * Side effects:
+ *	Forgets the non-client buttons which have been released.
+ *
+ *----------------------------------------------------------------------
+ */
+
+unsigned int
+TkWinGetPointerState(void)
+{
+    unsigned int state = TkWinGetModifierState();
+
+    nonClientButtons &= state;
+    return state & ~nonClientButtons;
+}
+
 /*
  *----------------------------------------------------------------------
  *
@@ -239,10 +305,36 @@ MouseTimerProc(
 {
     POINT pos;
 
-    mouseTimerSet = 0;
+    mouseTimerSet = false;
 
     GetCursorPos(&pos);
     TkWinPointerEvent(NULL, pos.x, pos.y);
+}
+
+/*
+ *----------------------------------------------------------------------
+ *
+ * TkWinSuspendPointer --
+ *
+ *	Suspends or resumes the generation of pointer events. While a native
+ *	popup menu is tracked, Windows still dispatches mouse messages to Tk
+ *	windows, which must not generate Motion or Enter/Leave events, as if
+ *	the menu had a grab. [Bug 869305]
+ *
+ * Results:
+ *	None.
+ *
+ * Side effects:
+ *	None.
+ *
+ *----------------------------------------------------------------------
+ */
+
+void
+TkWinSuspendPointer(
+    int suspend)		/* Non-zero to suspend, zero to resume. */
+{
+    pointerSuspended = suspend;
 }
 
 /*
@@ -266,7 +358,7 @@ TkWinCancelMouseTimer(void)
 {
     if (mouseTimerSet) {
 	Tcl_DeleteTimerHandler(mouseTimer);
-	mouseTimerSet = 0;
+	mouseTimerSet = false;
     }
 }
 
@@ -334,7 +426,7 @@ XQueryPointer(
 {
     LastKnownRequestProcessed(display)++;
     TkGetPointerCoords(NULL, root_x_return, root_y_return);
-    *mask_return = TkWinGetModifierState();
+    *mask_return = TkWinGetPointerState();
     return True;
 }
 
@@ -381,9 +473,14 @@ void TkSetCursorPos(
 	return;
     }
 
+    /*
+     * Windows maps the normalized coordinate d to the pixel
+     * d * size / 65536 rounded down. Round up here, so that the pointer
+     * lands on the requested pixel at any screen size.
+     */
     input.type = INPUT_MOUSE;
-    input.mi.dx = (x * 65535 + xscreen/2) / xscreen;
-    input.mi.dy = (y * 65535 + yscreen/2) / yscreen;
+    input.mi.dx = (x * 65536 + xscreen) / (xscreen + 1);
+    input.mi.dy = (y * 65536 + yscreen) / (yscreen + 1);
 
     /*
      * Horrible workaround here. There is a bug on Win 10: when warping to
@@ -506,7 +603,13 @@ XSetInputFocus(
     TCL_UNUSED(Time))
 {
     LastKnownRequestProcessed(display)++;
-    if (focus != None) {
+
+     /*
+      * PointerRoot is not a real window and has no Windows counterpart: ignore
+      * it like None instead of passing it to Tk_GetHWND (which would crash).
+      */
+ 
+    if ((focus != None) && (focus != PointerRoot)) {
 	SetFocus(Tk_GetHWND(focus));
     }
     return Success;
@@ -515,7 +618,7 @@ XSetInputFocus(
 /*
  *----------------------------------------------------------------------
  *
- * TkpChangeFocus --
+ * TkpChangeFocus_ --
  *
  *	This procedure is invoked to move the system focus from one window to
  *	another.
@@ -533,16 +636,17 @@ XSetInputFocus(
  *----------------------------------------------------------------------
  */
 
-int
-TkpChangeFocus(
+unsigned long
+TkpChangeFocus_(
     TkWindow *winPtr,		/* Window that is to receive the X focus. */
-    int force)			/* Non-zero means claim the focus even if it
+    bool force)			/* True means claim the focus even if it
 				 * didn't originally belong to topLevelPtr's
 				 * application. */
 {
     TkDisplay *dispPtr = winPtr->dispPtr;
     Window focusWindow;
-    int dummy, serial;
+    unsigned long serial;
+    int dummy;
     TkWindow *winPtr2;
 
     if (!force) {
@@ -602,11 +706,10 @@ void
 TkpSetCapture(
     TkWindow *winPtr)		/* Capture window, or NULL. */
 {
-    if (winPtr) {
+    captured = winPtr != NULL;
+    if (captured) {
 	SetCapture(Tk_GetHWND(Tk_WindowId(winPtr)));
-	captured = 1;
     } else {
-	captured = 0;
 	ReleaseCapture();
     }
 }
