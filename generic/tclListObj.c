@@ -170,7 +170,7 @@ const Tcl_ObjType tclListType = {
 /* Returns number of free unused slots at the back of the ListRep's ListStore */
 #define ListRepNumFreeTail(repPtr_) \
     ((repPtr_)->storePtr->numAllocated \
-     - ((repPtr_)->storePtr->firstUsed + (repPtr_)->storePtr->numUsed))
+	    - ((repPtr_)->storePtr->firstUsed + (repPtr_)->storePtr->numUsed))
 
 /* Returns number of free unused slots at the front of the ListRep's ListStore */
 #define ListRepNumFreeHead(repPtr_) ((repPtr_)->storePtr->firstUsed)
@@ -564,7 +564,7 @@ ListRepUnsharedShiftDown(
 
     LISTREP_CHECK(repPtr);
 }
-
+
 /*
  *------------------------------------------------------------------------
  *
@@ -600,7 +600,7 @@ ListRepUnsharedShiftUp(
 
     storePtr = repPtr->storePtr;
     LIST_ASSERT((storePtr->firstUsed + storePtr->numUsed + shiftCount)
-		<= storePtr->numAllocated);
+	    <= storePtr->numAllocated);
 
     memmove(&storePtr->slots[storePtr->firstUsed + shiftCount],
 	    &storePtr->slots[storePtr->firstUsed],
@@ -741,7 +741,7 @@ TclListObjValidate(
 static ListStore *
 ListStoreNew(
     Tcl_Size objc,
-    Tcl_Obj *const objv[],
+    Tcl_Obj *const *objv,
     int flags)
 {
     ListStore *storePtr;
@@ -762,7 +762,7 @@ ListStoreNew(
     if (flags & LISTREP_SPACE_FLAGS) {
 	/* Caller requests extra space front, back or both */
 	storePtr = (ListStore *)TclAttemptAllocElemsEx(
-	    objc, sizeof(Tcl_Obj *), offsetof(ListStore, slots), &capacity);
+		objc, sizeof(Tcl_Obj *), offsetof(ListStore, slots), &capacity);
     } else {
 	/* Exact allocation */
 	capacity = objc;
@@ -882,7 +882,7 @@ ListStoreReallocate(
 static int
 ListRepInit(
     Tcl_Size objc,
-    Tcl_Obj *const objv[],
+    Tcl_Obj *const *objv,
     int flags,
     ListRep *repPtr)
 {
@@ -937,7 +937,7 @@ static int
 ListRepInitAttempt(
     Tcl_Interp *interp,
     Tcl_Size objc,
-    Tcl_Obj *const objv[],
+    Tcl_Obj *const *objv,
     ListRep *repPtr)
 {
     int result = ListRepInit(objc, objv, 0, repPtr);
@@ -1042,7 +1042,7 @@ ListRepUnsharedFreeUnreferenced(
     if (count > 0) {
 	/* T:listrep-6.{1:8} */
 	ObjArrayDecrRefs(
-	    storePtr->slots, spanPtr->spanStart + spanPtr->spanLength, count);
+		storePtr->slots, spanPtr->spanStart + spanPtr->spanLength, count);
 	LIST_ASSERT(storePtr->numUsed >= count);
 	storePtr->numUsed -= count;
     }
@@ -1084,7 +1084,7 @@ ListRepUnsharedFreeUnreferenced(
 Tcl_Obj *
 Tcl_NewListObj(
     Tcl_Size objc,		/* Count of objects referenced by objv. */
-    Tcl_Obj *const objv[])	/* An array of pointers to Tcl objects. */
+    Tcl_Obj *const *objv)	/* An array of pointers to Tcl objects. */
 {
     return Tcl_DbNewListObj(objc, objv, "unknown", 0);
 }
@@ -1094,7 +1094,7 @@ Tcl_NewListObj(
 Tcl_Obj *
 Tcl_NewListObj(
     Tcl_Size objc,		/* Count of objects referenced by objv. */
-    Tcl_Obj *const objv[])	/* An array of pointers to Tcl objects. */
+    Tcl_Obj *const *objv)	/* An array of pointers to Tcl objects. */
 {
     ListRep listRep;
     Tcl_Obj *listObj;
@@ -1146,7 +1146,7 @@ Tcl_NewListObj(
 Tcl_Obj *
 Tcl_DbNewListObj(
     Tcl_Size objc,		/* Count of objects referenced by objv. */
-    Tcl_Obj *const objv[],	/* An array of pointers to Tcl objects. */
+    Tcl_Obj *const *objv,	/* An array of pointers to Tcl objects. */
     const char *file,		/* The name of the source file calling this
 				 * function; used for debugging. */
     int line)			/* Line number in the source file; used for
@@ -1172,7 +1172,7 @@ Tcl_DbNewListObj(
 Tcl_Obj *
 Tcl_DbNewListObj(
     Tcl_Size objc,		/* Count of objects referenced by objv. */
-    Tcl_Obj *const objv[],	/* An array of pointers to Tcl objects. */
+    Tcl_Obj *const *objv,	/* An array of pointers to Tcl objects. */
     TCL_UNUSED(const char *) /*file*/,
     TCL_UNUSED(int) /*line*/)
 {
@@ -1308,7 +1308,7 @@ void
 Tcl_SetListObj(
     Tcl_Obj *objPtr,		/* Object whose internal rep to init. */
     Tcl_Size objc,		/* Count of objects referenced by objv. */
-    Tcl_Obj *const objv[])	/* An array of pointers to Tcl objects. */
+    Tcl_Obj *const *objv)	/* An array of pointers to Tcl objects. */
 {
     if (Tcl_IsShared(objPtr)) {
 	Tcl_Panic("%s called with shared object", "Tcl_SetListObj");
@@ -1547,7 +1547,7 @@ ListRepRange(
 	}
 	memmove(&srcRepPtr->storePtr->slots[0],
 		&srcRepPtr->storePtr
-		     ->slots[srcRepPtr->storePtr->firstUsed + rangeStart],
+		    ->slots[srcRepPtr->storePtr->firstUsed + rangeStart],
 		rangeLen * sizeof(Tcl_Obj *));
 	srcRepPtr->storePtr->firstUsed = 0;
 	srcRepPtr->storePtr->numUsed = rangeLen;
@@ -1574,8 +1574,8 @@ ListRepRange(
  *
  * TclListObjRange --
  *
- *	Makes a slice of a list value.
- *	*listObj must be known to be a valid list.
+ *      Makes a slice of a list value.
+ *      *listObj must be to be a valid native or abstract list.
  *
  * Results:
  *	Returns a pointer to the sliced list.
@@ -1600,6 +1600,24 @@ TclListObjRange(
     ListRep listRep;
     ListRep resultRep;
 
+    if (TclHasInternalRep(listObj, &tclListType)) {
+	ListObjGetRep(listObj, &listRep);
+    } else {
+	Tcl_ObjTypeSliceProc *proc = TclObjTypeHasProc(listObj, sliceProc);
+	if (proc != NULL) {
+	    Tcl_Obj *sliceObj;
+	    if (proc(interp, listObj, rangeStart, rangeEnd, &sliceObj)
+		    != TCL_OK) {
+		return NULL;
+	    }
+	    return sliceObj;
+	}
+	/* Convert to native list */
+	if (TclListObjGetRep(interp, listObj, &listRep) != TCL_OK) {
+	    return NULL;
+	}
+    }
+
     int isShared;
     if (TclListObjGetRep(interp, listObj, &listRep) != TCL_OK) {
 	return NULL;
@@ -1608,35 +1626,12 @@ TclListObjRange(
     isShared = Tcl_IsShared(listObj);
 
     ListRepRange(&listRep, rangeStart, rangeEnd, isShared, &resultRep);
-
     if (isShared) {
 	/* T:listrep-1.10.1,2.{4.2,4.3,5.2,5.3,6.2,7.2,8.1} */
 	TclNewObj(listObj);
     } /* T:listrep-1.{4.3,5.1,5.2} */
     ListObjReplaceRepAndInvalidate(listObj, &resultRep);
     return listObj;
-}
-
-/*
- *----------------------------------------------------------------------
- *
- * TclListObjGetElement --
- *
- *	Returns a single element from the array of the elements in a list
- *	object, without doing any bounds checking.  Caller must ensure
- *	that ObjPtr of type 'tclListType' and that index is valid for the
- *	list.
- *
- *----------------------------------------------------------------------
- */
-
-Tcl_Obj *
-TclListObjGetElement(
-    Tcl_Obj *objPtr,		/* List object for which an element array is
-				 * to be returned. */
-    Tcl_Size index)
-{
-    return ListObjStorePtr(objPtr)->slots[ListObjStart(objPtr) + index];
 }
 
 /*
@@ -1682,8 +1677,9 @@ Tcl_ListObjGetElements(
 {
     ListRep listRep;
 
-    if (TclObjTypeHasProc(objPtr, getElementsProc)) {
-	return TclObjTypeGetElements(interp, objPtr, objcPtr, objvPtr);
+    Tcl_ObjTypeGetElements *proc = TclObjTypeHasProc(objPtr, getElementsProc);
+    if (proc != NULL) {
+	return proc(interp, objPtr, objcPtr, objvPtr);
     }
     if (TclListObjGetRep(interp, objPtr, &listRep) != TCL_OK) {
 	return TCL_ERROR;
@@ -1727,6 +1723,12 @@ Tcl_ListObjAppendList(
 	Tcl_Panic("%s called with shared object", "Tcl_ListObjAppendList");
     }
 
+    /*
+     * This next line shimmers fromObj if it is an abstract list that does
+     * not implement the getElements method. For such cases, an alternative
+     * would be to copy individual elements using Tcl_ListObjIndex. Not sure
+     * that is worthwhile in practice. - TODO - reexamine
+     */
     if (TclListObjGetElements(interp, fromObj, &objc, &objv) != TCL_OK) {
 	return TCL_ERROR;
     }
@@ -1777,9 +1779,25 @@ TclListObjAppendElements(
 	Tcl_Panic("%s called with shared object", "TclListObjAppendElements");
     }
 
-    if (TclListObjGetRep(interp, toObj, &listRep) != TCL_OK) {
-	/* Cannot be converted to a list */
-	return TCL_ERROR;
+    if (TclHasInternalRep(toObj, &tclListType)) {
+	ListObjGetRep(toObj, &listRep);
+    } else {
+	/* Use lengthProc, replaceProc to avoid shimmer */
+	Tcl_ObjTypeLengthProc *lenProc = TclObjTypeHasProc(toObj, lengthProc);
+	Tcl_ObjTypeReplaceProc *repProc = TclObjTypeHasProc(toObj, replaceProc);
+	if (lenProc != NULL && repProc != NULL) {
+	    toLen = lenProc(toObj);
+	    /*
+	     * On failure, don't hide the error by falling through. Pass up
+	     * the error, possibly bug in abstract list implementation.
+	     */
+	    return repProc(interp, toObj, toLen, 0, elemCount, elemObjv);
+	}
+	/* Abstract list method(s) not available. Shimmer and fall through */
+	if (TclListObjGetRep(interp, toObj, &listRep) != TCL_OK) {
+	    /* Cannot be converted to a list */
+	    return TCL_ERROR;
+	}
     }
 
     if (elemCount <= 0) {
@@ -1838,7 +1856,7 @@ TclListObjAppendElements(
 	/* Current store big enough */
 	numTailFree = ListRepNumFreeTail(&listRep);
 	LIST_ASSERT((numTailFree + listRep.storePtr->firstUsed)
-		    >= elemCount); /* Total free */
+		>= elemCount); /* Total free */
 	if (numTailFree < elemCount) {
 	    /* Not enough room at back. Move some to front */
 	    /* T:listrep-3.5 */
@@ -1980,24 +1998,63 @@ TclListObjInsertIfAbsent(
 {
     Tcl_Obj **elemObjs;
     Tcl_Size numElems;
-    int result;
-
-    result = Tcl_ListObjGetElements(interp, toObj, &numElems, &elemObjs);
-    if (result != TCL_OK) {
-	goto vamoose;
-    }
     Tcl_Size newElemLen;
     const char *newElem;
+    int result = TCL_OK;
+
     newElem = Tcl_GetStringFromObj(newElemObj, &newElemLen);
+
+    /*
+     * Calling Tcl_ListObjGetElements on abstract lists may shimmer it or
+     * (as in lseq) cause it to instantiate a large cached array. Try to avoid.
+     */
+    if (!TclHasInternalRep(toObj, &tclListType)) {
+	Tcl_ObjTypeLengthProc *lenProc = TclObjTypeHasProc(toObj, lengthProc);
+	Tcl_ObjTypeIndexProc *indexProc = TclObjTypeHasProc(toObj, indexProc);
+	if (lenProc != NULL && indexProc != NULL) {
+	    numElems = lenProc(toObj);
+	    for (Tcl_Size i = 0; i < numElems; ++i) {
+		Tcl_Size toElemLen;
+		Tcl_Obj *toElem;
+		result = indexProc(interp, toObj, i, &toElem);
+		if (result != TCL_OK) {
+		    goto vamoose;
+		}
+		const char *toElemStr
+			= Tcl_GetStringFromObj(toElem, &toElemLen);
+		int exists = (toElemLen == newElemLen
+			     && memcmp(newElem, toElemStr, newElemLen) == 0);
+		Tcl_BounceRefCount(toElem);
+		if (exists) {
+		    /* Present, so skip adding it */
+		    goto vamoose;
+		}
+	    }
+	    /* Not present so add it */
+	    goto insert;
+	}
+
+	/* Abstract list method(s) not available. Shimmer and fall through */
+	result = Tcl_ListObjGetElements(interp, toObj, &numElems, &elemObjs);
+	if (result != TCL_OK) {
+	    goto vamoose;
+	}
+    } else {
+	ListObjGetElements(toObj, numElems, elemObjs);
+    }
+
     for (Tcl_Size i = 0; i < numElems; ++i) {
 	Tcl_Size toElemLen;
 	const char *toElemStr = Tcl_GetStringFromObj(elemObjs[i], &toElemLen);
 	if (toElemLen == newElemLen &&
-		strncmp(newElem, toElemStr, newElemLen) == 0) {
-	    result = TCL_OK;
+		memcmp(newElem, toElemStr, newElemLen) == 0) {
+	    /* Present, so skip adding it */
 	    goto vamoose;
 	}
     }
+
+insert:
+    /* Not present so add it */
     result = Tcl_ListObjReplace(interp, toObj, index, 0, 1, &newElemObj);
 
 vamoose: /* Return result after freeing elemObj if unreferenced */
@@ -2046,9 +2103,12 @@ Tcl_ListObjIndex(
 	return TCL_OK;
     }
 
-    int hasAbstractList = TclObjTypeHasProc(listObj,indexProc) != 0;
-    if (hasAbstractList) {
-	return TclObjTypeIndex(interp, listObj, index, objPtrPtr);
+    if (!TclHasInternalRep(listObj, &tclListType)) {
+	Tcl_ObjTypeIndexProc *indexProc = TclObjTypeHasProc(listObj, indexProc);
+	if (indexProc != NULL) {
+	    return indexProc(interp, listObj, index, objPtrPtr);
+	}
+	/* Fall through and shimmer to native list */
     }
 
     if (TclListObjGetElements(interp, listObj, &numElems, &elemObjs) != TCL_OK) {
@@ -2100,9 +2160,13 @@ Tcl_ListObjLength(
 	return TCL_OK;
     }
 
-    if (TclObjTypeHasProc(listObj, lengthProc)) {
-	*lenPtr = TclObjTypeLength(listObj);
-	return TCL_OK;
+    if (!TclListObjIsNative(listObj)) {
+	Tcl_ObjTypeLengthProc *proc = TclObjTypeHasProc(listObj, lengthProc);
+	if (proc != NULL) {
+	    *lenPtr = proc(listObj);
+	    return TCL_OK;
+	}
+	/* Fall through and shimmer to native list */
     }
 
     if (TclListObjGetRep(interp, listObj, &listRep) != TCL_OK) {
@@ -2183,9 +2247,14 @@ Tcl_ListObjReplace(
 	Tcl_Panic("%s called with shared object", "Tcl_ListObjReplace");
     }
 
-    if (TclObjTypeHasProc(listObj, replaceProc)) {
-	return TclObjTypeReplace(interp, listObj, first,
-		numToDelete, numToInsert, insertObjs);
+    if (!TclListObjIsNative(listObj)) {
+	Tcl_ObjTypeReplaceProc *replaceProc;
+	replaceProc = TclObjTypeHasProc(listObj, replaceProc);
+	if (replaceProc != NULL) {
+	    return replaceProc(interp, listObj, first, numToDelete, numToInsert,
+		    insertObjs);
+	}
+	/* Fall through to shimmer */
     }
 
     if (TclListObjGetRep(interp, listObj, &listRep) != TCL_OK) {
@@ -2660,12 +2729,13 @@ TclLindexList(
     /*
      * Determine whether argPtr designates a list or a single index. We have
      * to be careful about the order of the checks to avoid repeated
-     * shimmering; if internal rep is already a list do not shimmer it.
-     * see TIP#22 and TIP#33 for the details.
+     * shimmering; if internal rep is already a native or abstract list do
+     * not shimmer, see TIP#22 and TIP#33 for the details.
      */
-    if (!TclHasInternalRep(argObj, &tclListType)
-	    && TclGetIntForIndexM(NULL, argObj, TCL_SIZE_MAX - 1,
-		    &index) == TCL_OK) {
+    if (!TclListObjIsNative(argObj)
+	    && (TclObjTypeHasProc(argObj, indexProc) == NULL)
+	    && TclGetIntForIndexM(NULL, argObj, TCL_SIZE_MAX - 1, &index)
+		    == TCL_OK) {
 	/*
 	 * argPtr designates a single index.
 	 */
@@ -2737,6 +2807,7 @@ TclLindexFlat(
     Tcl_Size i;
 
     /* Handle AbstractList as special case */
+    /* the indexCount restriction is related to the TODO below. */
     if (indexCount == 1 && TclObjTypeHasProc(listObj,indexProc)) {
 	Tcl_Size listLen = TclObjTypeLength(listObj);
 	Tcl_Size index;
@@ -2880,10 +2951,11 @@ TclLsetList(
     if (!TclHasInternalRep(indexArgObj, &tclListType)
 	    && TclGetIntForIndexM(NULL, indexArgObj, TCL_SIZE_MAX - 1, &index)
 		== TCL_OK) {
-	if (TclObjTypeHasProc(listObj, setElementProc)) {
+	Tcl_ObjTypeSetElement *proc;
+	proc = TclObjTypeHasProc(listObj, setElementProc);
+	if (proc != NULL) {
 	    indices = &indexArgObj;
-	    retValueObj = TclObjTypeSetElement(interp,
-		    listObj, 1, indices, valueObj);
+	    retValueObj = proc(interp, listObj, 1, indices, valueObj);
 	    if (retValueObj) {
 		Tcl_IncrRefCount(retValueObj);
 	    }
@@ -2904,22 +2976,22 @@ TclLsetList(
 		    listObj, 1, &indexArgObj, valueObj);
 	} else if (TCL_OK != TclListObjGetElements(interp,
 		indexListCopy, &indexCount, &indices)) {
-		Tcl_DecrRefCount(indexListCopy);
-		/*
-		 * indexArgPtr designates something that is neither an index nor a
-		 * well formed list. Report the error via TclLsetFlat.
-		 */
+	    Tcl_DecrRefCount(indexListCopy);
+	    /*
+	     * indexArgPtr designates something that is neither an index nor a
+	     * well formed list. Report the error via TclLsetFlat.
+	     */
 	    retValueObj = TclLsetFlat(interp,
 		    listObj, 1, &indexArgObj, valueObj);
-	    } else {
-		/*
-		 * Let TclLsetFlat perform the actual lset operation.
-		 */
+	} else {
+	    /*
+	     * Let TclLsetFlat perform the actual lset operation.
+	     */
 
 	    retValueObj = TclLsetFlat(interp,
 		    listObj, indexCount, indices, valueObj);
-		if (indexListCopy) {
-		    Tcl_DecrRefCount(indexListCopy);
+	    if (indexListCopy) {
+		Tcl_DecrRefCount(indexListCopy);
 	    }
 	}
     }
@@ -2978,6 +3050,9 @@ TclLsetFlat(
     Tcl_Obj *pendingInvalidates[10];
     Tcl_Obj **pendingInvalidatesPtr = pendingInvalidates;
     Tcl_Size numPendingInvalidates = 0;
+    Tcl_Obj *appendedTo = NULL;	/* List to which an empty sublist was
+				 * appended, to undo on error. */
+    Tcl_Size appendedIndex = 0;
 
     /*
      * If there are no indices, simply return the new value.  (Without
@@ -3055,12 +3130,18 @@ TclLsetFlat(
 	indexArray++;
 
 	/*
-	 * Special case 0-length lists. The Tcl indexing function treat
-	 * will return any value beyond length as TCL_SIZE_MAX for this
-	 * case.
+	 * Special case 0-length lists. The Tcl indexing function returns
+	 * TCL_SIZE_MAX both for "end+1" and for huge indices in this case.
+	 * Only the former is valid; tell them apart by re-evaluating the
+	 * index as if the list had one element.
 	 */
 	if ((index == TCL_SIZE_MAX) && (elemCount == 0)) {
-	    index = 0;
+	    Tcl_Size index1;
+
+	    if ((TclGetIntForIndexM(NULL, indexArray[-1], 0,
+		    &index1) == TCL_OK) && (index1 == 1)) {
+		index = 0;
+	    }
 	}
 	if (index < 0 || index > elemCount
 		|| (valueObj == NULL && index >= elemCount)) {
@@ -3084,32 +3165,46 @@ TclLsetFlat(
 	if (--indexCount) {
 	    parentList = subListObj;
 	    if (index == elemCount) {
+		/*
+		 * Appending to the list so need to create a new sublist and
+		 * attach it. Further, in case of errors down the road, we
+		 * will need to delete this attached sublist so that original
+		 * value is preserved - Bug [3019348fff].
+		  */
 		TclNewObj(subListObj);
-	    } else {
-		subListObj = elemPtrs[index];
-	    }
-	    if (Tcl_IsShared(subListObj)) {
-		subListObj = Tcl_DuplicateObj(subListObj);
-	    }
-
-	    /*
-	     * Replace the original elemPtr[index] in parentList with a copy
-	     * we know to be unshared.  This call will also deal with the
-	     * situation where parentList shares its internalrep with other
-	     * Tcl_Obj's.  Dealing with the shared internalrep case can
-	     * cause subListObj to become shared again, so detect that case
-	     * and make and store another copy.
-	     */
-
-	    if (index == elemCount) {
 		Tcl_ListObjAppendElement(NULL, parentList, subListObj);
+		if (appendedTo == NULL) {
+		    appendedTo = parentList;
+		    appendedIndex = index;
+		}
+		/*
+		 * Newly allocated subListObj can't become shared so no need
+		 * for the additional checks as in the else clause below.
+		 */
 	    } else {
+		/*
+		 * Replace the original elemPtr[index] in parentList with a copy
+		 * we know to be unshared.  This call will also deal with the
+		 * situation where parentList shares its internalrep with other
+		 * Tcl_Obj's.  Dealing with the shared internalrep case can
+		 * cause subListObj to become shared again, so detect that case
+		 * and make and store another copy.
+		 */
+		subListObj = elemPtrs[index];
+		if (Tcl_IsShared(subListObj)) {
+		    subListObj = Tcl_DuplicateObj(subListObj);
+		}
+
+		/* It may be held only by a cache that is freed. [Bug 526b01c0b9] */
+		Tcl_IncrRefCount(subListObj);
 		TclListObjSetElement(NULL, parentList, index, subListObj);
+		Tcl_DecrRefCount(subListObj);
+		if (Tcl_IsShared(subListObj)) {
+		    subListObj = Tcl_DuplicateObj(subListObj);
+		    TclListObjSetElement(NULL, parentList, index, subListObj);
+		}
 	    }
-	    if (Tcl_IsShared(subListObj)) {
-		subListObj = Tcl_DuplicateObj(subListObj);
-		TclListObjSetElement(NULL, parentList, index, subListObj);
-	    }
+	    LIST_ASSERT(!Tcl_IsShared(subListObj));
 
 	    /*
 	     * The TclListObjSetElement() calls do not spoil the string rep
@@ -3131,13 +3226,24 @@ TclLsetFlat(
     } while (indexCount > 0);
 
     /*
-     * Either we've detected and error condition, and exited the loop with
+     * Either we've detected an error condition, and exited the loop with
      * result == TCL_ERROR, or we've successfully reached the last index, and
-     * we're ready to store valueObj. On success, we need to invalidate
-     * the string representations of intermediate lists whose contained
-     * list element would have changed.
+     * we're ready to store valueObj.
      */
-    if (result == TCL_OK) {
+    if (result != TCL_OK) {
+	/*
+	 * Remove the empty sublist appended above, so that a failed [lset]
+	 * leaves the list unchanged. [Bug 3019348]
+	 */
+	if (appendedTo != NULL) {
+	    LIST_ASSERT(!Tcl_IsShared(appendedTo));
+	    Tcl_ListObjReplace(NULL, appendedTo, appendedIndex, 1, 0, NULL);
+	}
+    } else {
+	/*
+	 * On success, we need to invalidate the string representations of
+	 * intermediate lists whose contained list element would have changed.
+	 */
 	while (numPendingInvalidates > 0) {
 	    Tcl_Obj *objPtr;
 
@@ -3211,7 +3317,7 @@ TclLsetFlat(
  *
  * Results:
  *	The return value is normally TCL_OK. If listObj does not refer to a
- *	list object and cannot be converted to one, TCL_ERROR is returned and
+ *	native list object and cannot be converted, TCL_ERROR is returned and
  *	an error message will be left in the interpreter result if interp is
  *	not NULL. Similarly, if index designates an element outside the range
  *	[0..listLength-1], where listLength is the count of elements in the
@@ -3247,6 +3353,11 @@ TclListObjSetElement(
 	Tcl_Panic("%s called with shared object", "TclListObjSetElement");
     }
 
+    /*
+     * Note: cannot use setElementProc method of abstract lists here because
+     * it may return a new Tcl_Obj, and not modified listObj in place.
+     */
+
     if (TclListObjGetRep(interp, listObj, &listRep) != TCL_OK) {
 	return TCL_ERROR;
     }
@@ -3256,8 +3367,8 @@ TclListObjSetElement(
     /* Ensure that the index is in bounds. */
     if ((index < 0) || (index >= elemCount)) {
 	if (interp != NULL) {
-		Tcl_SetObjResult(interp, Tcl_ObjPrintf(
-			"index \"%" TCL_SIZE_MODIFIER "d\" out of range", index));
+	    Tcl_SetObjResult(interp, Tcl_ObjPrintf(
+		    "index \"%" TCL_SIZE_MODIFIER "d\" out of range", index));
 	    Tcl_SetErrorCode(interp, "TCL", "VALUE", "INDEX", "OUTOFRANGE", (char *)NULL);
 	}
 	return TCL_ERROR;
@@ -3321,8 +3432,8 @@ FreeListInternalRep(
     ListObjGetRep(listObj, &listRep);
     if (listRep.storePtr->refCount-- <= 1) {
 	ObjArrayDecrRefs(
-	    listRep.storePtr->slots,
-	    listRep.storePtr->firstUsed, listRep.storePtr->numUsed);
+		listRep.storePtr->slots,
+		listRep.storePtr->firstUsed, listRep.storePtr->numUsed);
 	Tcl_Free(listRep.storePtr);
     }
     if (listRep.spanPtr) {
@@ -3454,7 +3565,6 @@ SetListFromAny(
 	LIST_ASSERT((Tcl_Size)(elemPtrs - listRep.storePtr->slots) == elemCount);
 
 	listRep.storePtr->numUsed = elemCount;
-
     } else {
 	Tcl_Size estCount, length;
 	const char *limit, *nextElem = TclGetStringFromObj(objPtr, &length);

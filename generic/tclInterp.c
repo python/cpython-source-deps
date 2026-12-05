@@ -353,6 +353,14 @@ Tcl_Init(
     PkgName **names = (PkgName **) TclInitPkgFiles(interp);
     int result = TCL_ERROR;
 
+    /*
+     * Register "clock" subcommands. These *do* go through
+     * Tcl_CreateObjCommand, since they aren't in the global namespace and
+     * involve ensembles.
+     */
+
+    TclClockInit(interp);
+
     pkgName.nextPtr = *names;
     *names = &pkgName;
     if (tclPreInitScript != NULL) {
@@ -4065,6 +4073,19 @@ TimeLimitCallback(
      */
 
     iPtr->limit.granularityTicker = 0;
+
+    /*
+     * If the time limit is already marked as exceeded, its handlers are
+     * running right now (e.g. one of them entered the event loop) and the
+     * interpreter is in the middle of something. Leave the check to the
+     * Tcl_LimitCheck that runs them; a new limit re-arms this timer.
+     * [Bug 3027822] [Bug 3048170]
+     */
+
+    if (iPtr->limit.exceeded & TCL_LIMIT_TIME) {
+	Tcl_Release(interp);
+	return;
+    }
 
     code = Tcl_LimitCheck(interp);
     if (code != TCL_OK) {

@@ -1536,11 +1536,7 @@ TclCompileLsetCmd(
      */
 
     if (localIndex < 0) {
-	if (isScalar) {
-	    tempDepth = parsePtr->numWords - 2;
-	} else {
-	    tempDepth = parsePtr->numWords - 1;
-	}
+	tempDepth = parsePtr->numWords - (isScalar ? 2 : 1);
 	TclEmitInstInt4(	INST_OVER, tempDepth,		envPtr);
     }
 
@@ -1549,11 +1545,7 @@ TclCompileLsetCmd(
      */
 
     if (!isScalar) {
-	if (localIndex < 0) {
-	    tempDepth = parsePtr->numWords - 1;
-	} else {
-	    tempDepth = parsePtr->numWords - 2;
-	}
+	tempDepth = parsePtr->numWords - (localIndex >= 0 ? 2 : 1);
 	TclEmitInstInt4(	INST_OVER, tempDepth,		envPtr);
     }
 
@@ -1993,19 +1985,31 @@ TclCompileRegexpCmd(
 
     varTokenPtr = TokenAfter(varTokenPtr);
 
+    /*
+     * If it starts with '-', it could be an incorrectly formed regexp command;
+     * leave it to [regexp] to report.  Check the value of the word, so that
+     * words with backslashes like \- are handled too.  [Bug 697b1bbfe3]
+     */
+
+    if (!sawLast) {
+	Tcl_Obj *patternObj;
+	int dash = 0;
+
+	TclNewObj(patternObj);
+	if (TclWordKnownAtCompileTime(varTokenPtr, patternObj)) {
+	    dash = (TclGetString(patternObj)[0] == '-');
+	}
+	Tcl_BounceRefCount(patternObj);
+	if (dash) {
+	    return TCL_ERROR;
+	}
+    }
+
     if (varTokenPtr->type == TCL_TOKEN_SIMPLE_WORD) {
 	Tcl_DString ds;
 
 	str = varTokenPtr[1].start;
 	len = varTokenPtr[1].size;
-
-	/*
-	 * If it has a '-', it could be an incorrectly formed regexp command.
-	 */
-
-	if ((*str == '-') && !sawLast) {
-	    return TCL_ERROR;
-	}
 
 	/*
 	 * Note: do not optimize for len == 0, as error should be generated
@@ -2051,8 +2055,39 @@ TclCompileRegexpCmd(
 	 */
 
 	int cflags = TCL_REG_ADVANCED | (nocase ? TCL_REG_NOCASE : 0);
+	Tcl_Size fast, done = 0;
 
-	TclEmitInstInt1(	INST_REGEXP, cflags,		envPtr);
+	if (!sawLast) {
+	    /*
+	     * The value of the RE is not known at compile time, so it could
+	     * start with '-' and be taken by [regexp] as a switch.  Check that
+	     * at runtime, and if so, call [regexp] itself.  [Bug 1902890]
+	     */
+
+	    // Stack: pattern string
+	    PUSH(		"-*");
+	    OP4(		OVER, 2);
+	    OP1(		STR_MATCH, 0);
+	    FWDJUMP(		JUMP_FALSE4, fast);
+	    PUSH_COMMAND_TOKEN(	parsePtr->tokenPtr);
+	    if (nocase) {
+		PUSH(		"-nocase");
+	    }
+	    OP4(		OVER, nocase ? 3 : 2);
+	    OP4(		OVER, nocase ? 3 : 2);
+	    INVOKE4(		INVOKE_STK4, nocase ? 4 : 3);
+	    // Stack: pattern string result
+	    OP4(		REVERSE, 3);
+	    OP(			POP);
+	    OP(			POP);
+	    FWDJUMP(		JUMP4, done);
+	    FWDLABEL(	fast);
+	    STKDELTA(+1);
+	}
+	OP1(			REGEXP, cflags);
+	if (!sawLast) {
+	    FWDLABEL(	done);
+	}
     }
 
     return TCL_OK;
@@ -2841,15 +2876,16 @@ TclCompileObjectSelfCmd(
     CompileEnv *envPtr)		/* Holds resulting instructions. */
 {
     /*
-     * We only handle [self] and [self object] (which is the same operation).
-     * These are the only very common operations on [self] for which
-     * bytecoding is at all reasonable.
+     * We only handle [self], [self object] (which is the same operation) and
+     * [self namespace]. These are the only very common operations on [self]
+     * for which bytecoding is at all reasonable, with [self namespace] being
+     * just because it is convenient with ops we already have.
      */
 
     if (parsePtr->numWords == 1) {
 	goto compileSelfObject;
     } else if (parsePtr->numWords == 2) {
-	Tcl_Token *tokenPtr = TokenAfter(parsePtr->tokenPtr), *subcmd;
+	const Tcl_Token *tokenPtr = TokenAfter(parsePtr->tokenPtr), *subcmd;
 
 	if (tokenPtr->type != TCL_TOKEN_SIMPLE_WORD || tokenPtr[1].size==0) {
 	    return TCL_ERROR;
@@ -2858,7 +2894,7 @@ TclCompileObjectSelfCmd(
 	subcmd = tokenPtr + 1;
 	if (strncmp(subcmd->start, "object", subcmd->size) == 0) {
 	    goto compileSelfObject;
-	} else if (strncmp(subcmd->start, "namespace", subcmd->size) == 0) {
+	} else if ((subcmd->size > 1) && strncmp(subcmd->start, "namespace", subcmd->size) == 0) {
 	    goto compileSelfNamespace;
 	}
     }
