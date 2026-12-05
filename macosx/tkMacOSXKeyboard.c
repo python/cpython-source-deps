@@ -133,8 +133,8 @@ static UniChar xvirtual2unichar[512];	/* virtual with index to unichar */
  * Flags.
  */
 
-static BOOL initialized = NO;
-static BOOL keyboardChanged = YES;
+static bool initialized = false;
+static bool keyboardChanged = true;
 
 /*
  * Prototypes for static functions used in this file.
@@ -155,7 +155,7 @@ static int	KeyDataToUnicode(UniChar *uniChars, int maxChars,
 #ifdef TK_MAC_DEBUG_NOTIFICATIONS
     TKLog(@"-[%@(%p) %s] %@", [self class], self, sel_getName(_cmd), notification);
 #endif
-    keyboardChanged = YES;
+    keyboardChanged = true;
     UpdateKeymaps();
 }
 @end
@@ -216,13 +216,13 @@ InitHashTables(void)
     for (ksPtr = keysymTable; ksPtr->keysym != 0; ksPtr++) {
 	hPtr = Tcl_CreateHashEntry(&keysym2unichar, INT2PTR(ksPtr->keysym),
 				   &dummy);
-	Tcl_SetHashValue(hPtr, INT2PTR(ksPtr->keycode));
-	hPtr = Tcl_CreateHashEntry(&unichar2keysym, INT2PTR(ksPtr->keycode),
+	Tcl_SetHashValue(hPtr, INT2PTR(ksPtr->unichar));
+	hPtr = Tcl_CreateHashEntry(&unichar2keysym, INT2PTR(ksPtr->unichar),
 				   &dummy);
 	Tcl_SetHashValue(hPtr, INT2PTR(ksPtr->keysym));
     }
     UpdateKeymaps();
-    initialized = YES;
+    initialized = true;
 }
 
 /*
@@ -308,7 +308,7 @@ UpdateKeymaps()
  *	The parameter deadKeyStatePtr can be NULL, if no deadkey handling is
  *	needed (which is always the case here).
  *
- *	This function is called in XKeycodeToKeysym and UpdateKeymaps.
+ *	This function is called in XkbKeycodeToKeysym and UpdateKeymaps.
  *
  * Results:
  *	The number of characters generated if any, 0 if we are waiting for
@@ -348,7 +348,7 @@ KeyDataToUnicode(
 	    }
 	    CFRelease(currentKeyboardLayout);
 	}
-	keyboardChanged = 0;
+	keyboardChanged = false;
     }
     if (layoutData) {
 	OptionBits options = 0;
@@ -384,7 +384,7 @@ KeyDataToUnicode(
 /*
  *----------------------------------------------------------------------
  *
- * XKeycodeToKeysym --
+ * XkbKeycodeToKeysym --
  *
  *	This is a stub function which translates from the keycode used in an
  *      XEvent to a numerical keysym.  On macOS, the display parameter is
@@ -722,7 +722,7 @@ TkpSetKeycodeAndState(
 	    if (macKC.v.virt != NO_VIRTUAL) {
 		macKC.x.keychar = xvirtual2unichar[macKC.x.xvirtual];
 	    } else {
-		str = [[NSString alloc] initWithCharacters:&keychar length:1];
+		str = [NSString stringWithCharacters:&keychar length:1];
 		lower = [str lowercaseString];
 		upper = [str uppercaseString];
 		if (![str isEqual: lower]) {
