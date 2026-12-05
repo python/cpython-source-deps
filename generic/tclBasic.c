@@ -1197,10 +1197,10 @@ Tcl_CreateInterp(void)
     }
 
     /*
-     * Create the "array", "binary", "chan", "clock", "dict", "encoding",
-     * "file", "info", "namespace" and "string" ensembles. Note that all these
+     * Create the "array", "binary", "chan", "dict", "encoding", "file",
+     * "info", "namespace" and "string" ensembles. Note that all these
      * commands (and their subcommands that are not present in the global
-     * namespace) are wholly safe *except* for "clock", "encoding" and "file".
+     * namespace) are wholly safe *except* for "encoding" and "file".
      */
 
     TclInitArrayCmd(interp);
@@ -1214,14 +1214,6 @@ Tcl_CreateInterp(void)
     TclInitStringCmd(interp);
     TclInitPrefixCmd(interp);
     TclInitProcessCmd(interp);
-
-    /*
-     * Register "clock" subcommands. These *do* go through
-     * Tcl_CreateObjCommand, since they aren't in the global namespace and
-     * involve ensembles.
-     */
-
-    TclClockInit(interp);
 
     /*
      * Register the built-in functions. This is empty now that they are
@@ -5368,11 +5360,13 @@ TclEvalEx(
 
 	    if (norm == NULL) {
 		/*
-		 * Error message in the interp result.
+		 * The path cannot be normalized, e.g. because the current
+		 * directory was deleted. It is only used for the location
+		 * information, so use it as is. [4d3f213029]
 		 */
 
-		code = TCL_ERROR;
-		goto error;
+		Tcl_ResetResult(interp);
+		norm = iPtr->scriptFile;
 	    }
 	    eeFramePtr->data.eval.path = norm;
 	} else {
@@ -8550,6 +8544,12 @@ Tcl_NRCallObjProc(
 {
     NRE_callback *rootPtr = TOP_CB(interp);
 
+    /*
+     * The command may be called directly, without a TclNREvalObjv below,
+     * so provide the spot for a [tailcall] in it. [4955f5d8a4]
+     */
+
+    TclPushTailcallPoint(interp);
     TclNRAddCallback(interp, Dispatch, objProc, clientData,
 	    INT2PTR(objc), objv);
     return TclNRRunCallbacks(interp, TCL_OK, rootPtr);
@@ -8590,6 +8590,7 @@ Tcl_NRCallObjProc2(
     info->clientData = clientData;
     info->proc = objProc;
 
+    TclPushTailcallPoint(interp);
     TclNRAddCallback(interp, Dispatch, WrapperNRObjProc, info,
 	    INT2PTR(objc), objv);
     return TclNRRunCallbacks(interp, TCL_OK, rootPtr);

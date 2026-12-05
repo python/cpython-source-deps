@@ -263,7 +263,7 @@ proc ::platform::identify {} {
 
 proc ::platform::LibcVersion {base _->_ vv} {
     upvar 1 $vv v
-    set libclist [lsort [glob -nocomplain -directory $base libc*]]
+    set libclist [lsort [glob -nocomplain -directory $base libc.so.*]]
 
     if {![llength $libclist]} { return 0 }
 
@@ -330,7 +330,11 @@ proc ::platform::patterns {id} {
 		for {set j $minor} {$j >= 0} {incr j -1} {
 		    lappend res linux-glibc${major}.${j}-${cpu}
 		}
+		lappend res linux-glibc-${cpu}
+	    } else {
+		regexp {linux.*-([^-]*)$} $id -> cpu
 	    }
+	    lappend res linux-unknown-${cpu}
 	}
 	macosx-powerpc {
 	    lappend res macosx-universal
@@ -420,10 +424,11 @@ proc ::platform::patterns {id} {
     return $res
 }
 
+
 # ### ### ### ######### ######### #########
 ## Ready
 
-package provide platform 1.1.0
+package provide platform 1.1.2
 
 # ### ### ### ######### ######### #########
 ## Demo application

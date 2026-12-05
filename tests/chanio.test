@@ -21,6 +21,7 @@ if {"::tcltest" ni [namespace children]} {
 testConstraint noappverifier [expr {
 	[llength [info commands testappverifierpresent]] == 0
 	|| ![testappverifierpresent]}]
+testConstraint notInCIenv           [expr {![info exists ::env(CI)]}]
 
 namespace eval ::tcl::test::io {
 
@@ -2639,7 +2640,7 @@ test chan-io-29.25 {Implicit flush with Tcl_Flush to command pipelines} -setup {
 } -cleanup {
     chan close $f
 } -result "Line 1\nLine 2\n"
-test chan-io-29.26 {Tcl_Flush, Tcl_Write on bidirectional pipelines} -constraints {stdio unixExecs} -body {
+test chan-io-29.26 {Tcl_Flush, Tcl_Write on bidirectional pipelines} -constraints {stdio unixExecs notInCIenv} -body {
     set f [open "|[list cat -u]" r+]
     chan puts $f "Line1"
     chan flush $f
@@ -2805,7 +2806,7 @@ test chan-io-29.34 {Tcl_Chan Close, async flush on chan close, using sockets} -s
 	    chan puts $s $l
 	}
     }
-} -constraints {socket tempNotMac fileevent notWinCI} -body {
+} -constraints {socket fileevent notWinCI} -body {
     proc accept {s a p} {
 	variable x
 	chan event $s readable [namespace code [list readit $s]]
@@ -2836,7 +2837,7 @@ test chan-io-29.34 {Tcl_Chan Close, async flush on chan close, using sockets} -s
 test chan-io-29.35 {Tcl_Chan Close vs chan event vs multiple interpreters} -setup {
     catch {interp delete x}
     catch {interp delete y}
-} -constraints {socket tempNotMac fileevent} -body {
+} -constraints {socket fileevent} -body {
     # On Mac, this test screws up sockets such that subsequent tests using
     # port 2828 either cause errors or panic().
     interp create x

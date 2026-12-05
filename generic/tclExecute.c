@@ -652,7 +652,7 @@ static Tcl_NRPostProc	CopyCallback;
 static Tcl_NRPostProc	ExprObjCallback;
 static Tcl_NRPostProc	FinalizeOONext;
 static Tcl_NRPostProc	FinalizeOONextFilter;
-static Tcl_NRPostProc   TEBCresume;
+static Tcl_NRPostProc	TEBCresume;
 
 /*
  * The structure below defines a bytecode Tcl object type to hold the
@@ -794,7 +794,7 @@ TclCreateExecEnv(
     Tcl_Interp *interp,		/* Interpreter for which the execution
 				 * environment is being created. */
     size_t size)		/* The initial stack size, in number of words
-				 * [sizeof(Tcl_Obj*)] */
+				 * [sizeof(Tcl_Obj *)] */
 {
     ExecEnv *eePtr = (ExecEnv *)Tcl_Alloc(sizeof(ExecEnv));
     ExecStack *esPtr = (ExecStack *)Tcl_Alloc(offsetof(ExecStack, stackWords)
@@ -931,9 +931,15 @@ TclFinalizeExecution(void)
     (TCL_ALLOCALIGN/sizeof(Tcl_Obj *))
 
 /*
- * WordSkip computes how many words have to be skipped until the next aligned
- * word. Note that we are only interested in the low order bits of ptr, so
- * that any possible information loss in PTR2INT is of no consequence.
+ *----------------------------------------------------------------------
+ *
+ * WordSkip --
+ *
+ *	Computes how many words have to be skipped until the next aligned
+ *	word. Note that we are only interested in the low order bits of ptr, so
+ *	that any possible information loss in PTR2INT is of no consequence.
+ *
+ *----------------------------------------------------------------------
  */
 static inline int
 WordSkip(
@@ -950,7 +956,7 @@ WordSkip(
 
 #define MEMSTART(markerPtr) \
     ((markerPtr) + WordSkip(markerPtr))
-
+
 /*
  *----------------------------------------------------------------------
  *
@@ -1282,7 +1288,7 @@ Tcl_ExprObj(
 				 * expression. */
     Tcl_Obj *objPtr,		/* Points to Tcl object containing expression
 				 * to evaluate. */
-    Tcl_Obj **resultPtrPtr)	/* Where the Tcl_Obj* that is the expression
+    Tcl_Obj **resultPtrPtr)	/* Where the Tcl_Obj * that is the expression
 				 * result is stored if no errors occur. */
 {
     NRE_callback *rootPtr = TOP_CB(interp);
@@ -1346,8 +1352,7 @@ Tcl_NRExprObj(
 
     Tcl_ResetResult(interp);
     ByteCode *codePtr = CompileExprObj(interp, objPtr);
-    Tcl_NRAddCallback(interp, ExprObjCallback, state, resultPtr,
-	    NULL, NULL);
+    Tcl_NRAddCallback(interp, ExprObjCallback, state, resultPtr, NULL, NULL);
     return TclNRExecuteByteCode(interp, codePtr);
 }
 
@@ -1850,9 +1855,9 @@ ArgumentBCEnter(
  *
  *----------------------------------------------------------------------
  */
-#define	bcFramePtr	(&TD->cmdFrame)
-#define	initCatchTop	(TD->stack-1)
-#define	initTosPtr	(initCatchTop+codePtr->maxExceptDepth)
+#define bcFramePtr	(&TD->cmdFrame)
+#define initCatchTop	(TD->stack - 1)
+#define initTosPtr	(initCatchTop+codePtr->maxExceptDepth)
 #define esPtr		(iPtr->execEnvPtr->execStackPtr)
 
 int
@@ -2497,7 +2502,6 @@ TEBCresume(
 
     case INST_DONE:
 	if (tosPtr > initTosPtr) {
-
 	    if ((curEvalFlags & TCL_EVAL_DISCARD_RESULT) && (result == TCL_OK)) {
 		/* simulate pop & fast done (like it does continue in loop) */
 		TRACE_WITH_OBJ(("=> discarding "), OBJ_AT_TOS);
@@ -4698,58 +4702,99 @@ TEBCresume(
 	valuePtr = OBJ_UNDER_TOS;
 	TRACE(("\"%.30s\" \"%.30s\" => ", O2S(valuePtr), O2S(value2Ptr)));
 
-	/* special case for AbstractList */
-	if (TclObjTypeHasProc(valuePtr, indexProc)) {
+	/*
+	 * The TclLindexList function handles the general case. Here we
+	 * optimize for very specific cases where the following conditions
+	 * are applicable.
+	 * (a) valuePtr (source list) != value2Ptr (index list)
+	 * (b) value2Ptr is not a list type or is a list of a single element
+	 * (c) obtaining an array of list elements is cheap. This is the
+	 *     case for native lists and presumably for abstract lists
+	 *     that define the indexProc or getElementsProc methods.
+	 * Conditions (a) and (b) is to avoid shimmering related bugs. See
+	 * [b24becc2ab] or [0c82728f85]. (c) is to avoid memory bloat. While
+	 * shimmering issues can be worked around here, it is not worthwhile
+	 * to complicate the code (as was earlier attempted) because those
+	 * cases almost never occur in practice AND performance gains are
+	 * anyways lost by having to duplicate and release the index object
+	 * as TclLindexList does.
+	 */
+	if ((valuePtr != value2Ptr)
+		&& (TclListObjIsNative(valuePtr)
+			|| TclObjTypeHasProc(valuePtr, indexProc)
+			|| TclObjTypeHasProc(valuePtr, getElementsProc))) {
+	    /* Condition (a) and (c) met. */
+	    Tcl_ObjTypeLengthProc *lenProc;
+	    Tcl_Size value2Len = 1;
+	    Tcl_Size valueLen;
+
+	    /*
+	     * Avoid TclListObjLength etc. as we do not want to shimmer
+	     * values that are not already lists. Conversely, for values
+	     * that are already lists of size 1, we do not mind shimmering
+	     * as that will be cheaper than extracting the first element.
+	     * Remember also that integer internal reps also have lengthProc
+	     * so extracting the first element will needlessly create an
+	     * extra object. Better to use it as is.
+	     */
 	    DECACHE_STACK_INFO();
-	    length = TclObjTypeLength(valuePtr);
-	    if (TclGetIntForIndexM(NULL, value2Ptr, length-1, &index)!=TCL_OK) {
-		CACHE_STACK_INFO();
-		/* Could be list of indices. Let TclLindexList handle it below */
+	    if (TclListObjIsNative(value2Ptr)) {
+		ListObjLength(value2Ptr, value2Len);
+	    } else if ((lenProc = TclObjTypeHasProc(value2Ptr, lengthProc))
+		    != NULL) {
+		value2Len = lenProc(value2Ptr);
 	    } else {
-		if (TclObjTypeIndex(interp, valuePtr, index, &objResultPtr) !=
-		    TCL_OK) {
-		    CACHE_STACK_INFO();
-		    TRACE_ERROR(interp);
-		    goto gotError;
-		}
-		CACHE_STACK_INFO();
-		if (objResultPtr == NULL) {
-		    /* Index is out of range, return empty result. */
-		    TclNewObj(objResultPtr);
-		}
-		Tcl_IncrRefCount(objResultPtr); // reference held here
-		goto lindexDone;
-	    }
-	} else {
-	    /* Non-abstract list */
-	    Tcl_Size value2Length;
-	    Tcl_Obj *indexListPtr = value2Ptr;
-
-	    if ((TclListObjGetElements(interp, valuePtr, &objc, &objv) == TCL_OK)
-		    && (!TclHasInternalRep(value2Ptr, &tclListType)
-		    || (Tcl_ListObjLength(interp, value2Ptr, &value2Length),
-			value2Length == 1
-			    ? (indexListPtr = TclListObjGetElement(value2Ptr, 0), 1)
-			    : 0))) {
-		/* increment the refCount of value2Ptr because TclListObjGetElement may
-		 * have just extracted it from a list in the condition for this block.
+		/*
+		 * Not a list, so ok to treat as length of 1. Code below will
+		 * abort and fall down to TclLindexList if not the case.
 		 */
-		Tcl_IncrRefCount(indexListPtr);
-
-		DECACHE_STACK_INFO();
-		int code = TclGetIntForIndexM(interp, indexListPtr, objc - 1, &index);
-		TclDecrRefCount(indexListPtr);
-		CACHE_STACK_INFO();
-		if (code == TCL_OK) {
-		    Tcl_DecrRefCount(value2Ptr);
-		    tosPtr--;
-		    pcAdjustment = 1;
-		    goto lindexFastPath;
-		}
-		Tcl_ResetResult(interp);
 	    }
+	    if (value2Len == 1) {
+		/* Condition (b) met */
+		if (TclListObjLength(NULL, valuePtr, &valueLen) == TCL_OK
+			&& TclGetIntForIndexM(NULL, value2Ptr, valueLen - 1,
+				   &index) == TCL_OK) {
+		    /* Valid scalar index */
+		    if (TclListObjIsNative(valuePtr)) {
+			ListObjGetElements(valuePtr, objc, objv);
+			CACHE_STACK_INFO();
+			Tcl_DecrRefCount(value2Ptr);
+			tosPtr--;
+			pcAdjustment = 1;
+			goto lindexFastPath;
+		    } else if (TclObjTypeHasProc(valuePtr, indexProc)) {
+			if (TclObjTypeIndex(NULL, valuePtr, index,
+				    &objResultPtr)
+				== TCL_OK) {
+			    CACHE_STACK_INFO();
+			    if (objResultPtr == NULL) {
+				/* Index out of range, return empty result. */
+				TclNewObj(objResultPtr);
+			    }
+			    Tcl_IncrRefCount(objResultPtr);
+			    goto lindexDone;
+			}
+			/* Fall through to TclLindexList */
+		    } else if (TclObjTypeHasProc(valuePtr, getElementsProc)) {
+			if (TclObjTypeGetElements(NULL, valuePtr, &objc, &objv)
+				== TCL_OK) {
+			    CACHE_STACK_INFO();
+			    Tcl_DecrRefCount(value2Ptr);
+			    tosPtr--;
+			    pcAdjustment = 1;
+			    goto lindexFastPath;
+			}
+			/* Fall through to TclLindexList */
+		    } else {
+			/*
+			 * Should never happen because of the earlier
+			 * checks for condition (c) but no harm to fall through.
+			 */
+		    }
+		}
+	    }
+	    CACHE_STACK_INFO();
 	}
-
 	DECACHE_STACK_INFO();
 	objResultPtr = TclLindexList(interp, valuePtr, value2Ptr);
 	CACHE_STACK_INFO();
@@ -4881,10 +4926,13 @@ TEBCresume(
 	 */
 
 	DECACHE_STACK_INFO();
-	if (TclObjTypeHasProc(valuePtr, setElementProc)) {
+	if (numIndices > 0 && TclObjTypeHasProc(valuePtr, setElementProc)) {
 	    objResultPtr = TclObjTypeSetElement(interp,
 		    valuePtr, numIndices,
 		    &OBJ_AT_DEPTH(numIndices), OBJ_AT_TOS);
+	    if (objResultPtr) {
+		Tcl_IncrRefCount(objResultPtr);
+	    }
 	} else {
 	    objResultPtr = TclLsetFlat(interp, valuePtr, numIndices,
 		    &OBJ_AT_DEPTH(numIndices), OBJ_AT_TOS);
@@ -5010,13 +5058,7 @@ TEBCresume(
 	fromIdx = TclIndexDecode(fromIdx, objc - 1);
 
 	DECACHE_STACK_INFO();
-	if (TclObjTypeHasProc(valuePtr, sliceProc)) {
-	    if (TclObjTypeSlice(interp, valuePtr, fromIdx, toIdx, &objResultPtr) != TCL_OK) {
-		objResultPtr = NULL;
-	    }
-	} else {
-	    objResultPtr = TclListObjRange(interp, valuePtr, fromIdx, toIdx);
-	}
+	objResultPtr = TclListObjRange(interp, valuePtr, fromIdx, toIdx);
 	if (objResultPtr == NULL) {
 	    CACHE_STACK_INFO();
 	    TRACE_ERROR(interp);
@@ -5132,7 +5174,7 @@ TEBCresume(
 	}
 
     case INST_LREPLACE4: {
-	size_t numToDelete, numNewElems;
+	Tcl_Size numToDelete, numNewElems;
 	int end_indicator;
 	int haveSecondIndex, flags;
 	Tcl_Obj *fromIdxObj, *toIdxObj;
@@ -6546,12 +6588,16 @@ TEBCresume(
 	    for (i = 0;  i < numLists;  i++) {
 		varListPtr = infoPtr->varLists[i];
 		numVars = varListPtr->numVars;
-		int hasAbstractList;
+		Tcl_ObjTypeIndexProc *indexProc;
 
 		listPtr = OBJ_AT_DEPTH(listTmpDepth);
-		hasAbstractList = TclObjTypeHasProc(listPtr, indexProc) != 0;
+
+		/* For abstract lists, avoid generating element array */
+		indexProc = TclListObjIsNative(listPtr)
+				  ? NULL
+				  : TclObjTypeHasProc(listPtr, indexProc);
 		DECACHE_STACK_INFO();
-		if (hasAbstractList) {
+		if (indexProc != NULL) {
 		    status = Tcl_ListObjLength(interp, listPtr, &listLen);
 		    elements = NULL;
 		} else {
@@ -6573,7 +6619,7 @@ TEBCresume(
 			if (elements) {
 			    valuePtr = elements[valIndex];
 			} else {
-			    status = Tcl_ListObjIndex(
+			    status = indexProc(
 				    interp, listPtr, valIndex, &valuePtr);
 			    if (status != TCL_OK) {
 				/* Could happen for abstract lists */
@@ -7722,10 +7768,10 @@ TEBCresume(
     /*
      * INST_START_CMD failure case removed where it doesn't bother that much
      *
-     * Remark that if the interpreter is marked for deletion its
-     * compileEpoch is modified, so that the epoch check also verifies
-     * that the interp is not deleted. If no outside call has been made
-     * since the last check, it is safe to omit the check.
+     * Remark that if the interpreter is marked for deletion its compileEpoch
+     * is modified, so that the epoch check also verifies that the interp is
+     * not deleted. If no outside call has been made since the last check, it
+     * is safe to omit the check.
 
      * case INST_START_CMD:
      */
@@ -7824,9 +7870,13 @@ FinalizeOONextFilter(
 }
 
 /*
+ *----------------------------------------------------------------------
+ *
  * WidePwrSmallExpon --
  *
- * Helper to calculate small powers of integers whose result is wide.
+ *	Helper to calculate small powers of integers whose result is wide.
+ *
+ *----------------------------------------------------------------------
  */
 static inline Tcl_WideInt
 WidePwrSmallExpon(
@@ -7910,6 +7960,7 @@ WidePwrSmallExpon(
     }
     return wResult;
 }
+
 /*
  *----------------------------------------------------------------------
  *
@@ -7920,7 +7971,7 @@ WidePwrSmallExpon(
  *	them.
  *
  * Results:
- *	A Tcl_Obj* result, or a NULL (in which case valuePtr is updated to
+ *	A Tcl_Obj * result, or a NULL (in which case valuePtr is updated to
  *	hold the result value), or one of the special flag values
  *	GENERAL_ARITHMETIC_ERROR, EXPONENT_OF_ZERO or DIVIDED_BY_ZERO. The
  *	latter two signify a zero value raised to a negative power or a value
@@ -7944,26 +7995,26 @@ ExecuteExtendedBinaryMathOp(
     Tcl_Obj *value2Ptr)		/* The second operand on the stack. */
 {
 #define WIDE_RESULT(w) \
-    if (Tcl_IsShared(valuePtr)) {		\
-	return Tcl_NewWideIntObj(w);		\
-    } else {					\
-	TclSetIntObj(valuePtr, (w));		\
-	return NULL;				\
+    if (Tcl_IsShared(valuePtr)) {					\
+	return Tcl_NewWideIntObj(w);					\
+    } else {								\
+	TclSetIntObj(valuePtr, (w));					\
+	return NULL;							\
     }
 #define BIG_RESULT(b) \
-    if (Tcl_IsShared(valuePtr)) {		\
-	return Tcl_NewBignumObj(b);		\
-    } else {					\
-	Tcl_SetBignumObj(valuePtr, (b));		\
-	return NULL;				\
+    if (Tcl_IsShared(valuePtr)) {					\
+	return Tcl_NewBignumObj(b);					\
+    } else {								\
+	Tcl_SetBignumObj(valuePtr, (b));				\
+	return NULL;							\
     }
 #define DOUBLE_RESULT(d) \
-    if (Tcl_IsShared(valuePtr)) {		\
-	TclNewDoubleObj(objResultPtr, (d));	\
-	return objResultPtr;			\
-    } else {					\
-	Tcl_SetDoubleObj(valuePtr, (d));	\
-	return NULL;				\
+    if (Tcl_IsShared(valuePtr)) {					\
+	TclNewDoubleObj(objResultPtr, (d));				\
+	return objResultPtr;						\
+    } else {								\
+	Tcl_SetDoubleObj(valuePtr, (d));				\
+	return NULL;							\
     }
 
     int type1, type2;
@@ -8334,7 +8385,6 @@ ExecuteExtendedBinaryMathOp(
 	    }
 	}
 	if (negativeExponent) {
-
 	    /*
 	     * Integers with magnitude greater than 1 raise to a negative
 	     * power yield the answer zero (see TIP 123).
@@ -8347,23 +8397,23 @@ ExecuteExtendedBinaryMathOp(
 	}
 
 	switch (w1) {
-	    case 0:
-		/*
-		 * Zero to a positive power is zero.
-		 */
+	case 0:
+	    /*
+	     * Zero to a positive power is zero.
+	     */
 
-		return constants[0];
-	    case 1:
-		/*
-		 * 1 to any power is 1.
-		 */
+	    return constants[0];
+	case 1:
+	    /*
+	     * 1 to any power is 1.
+	     */
 
+	    return constants[1];
+	case -1:
+	    if (!oddExponent) {
 		return constants[1];
-	    case -1:
-		if (!oddExponent) {
-		    return constants[1];
-		}
-		WIDE_RESULT(-1);
+	    }
+	    WIDE_RESULT(-1);
 	}
 
 	/*
@@ -8889,7 +8939,9 @@ TclCompareTwoNumbers(
 	    bp2 = (const mp_int *)ptr2;
 	bigCompare:
 	    compare = mp_cmp(bp1, bp2);
-	    if (bp1 == &blx || bp2 == &blx) { mp_clear(&blx); }
+	    if (bp1 == &blx || bp2 == &blx) {
+		mp_clear(&blx);
+	    }
 	    return compare;
 	}
 	break;
@@ -9150,7 +9202,7 @@ Tcl_Obj *
 TclGetSourceFromFrame(
     CmdFrame *cfPtr,
     Tcl_Size objc,
-    Tcl_Obj *const objv[])
+    Tcl_Obj *const *objv)
 {
     if (cfPtr == NULL) {
 	return Tcl_NewListObj(objc, objv);
