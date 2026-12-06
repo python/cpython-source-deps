@@ -1949,6 +1949,7 @@ static Ttk_Layout TreeviewGetLayout(
      */
     style = Ttk_LayoutStyle(treeLayout);
     Ttk_TagSetDefaults(tv->tree.tagTable, style, &displayItem);
+    displayItem.paddingObj = NULL; /* Override so widget padding isn't used */
 
     Ttk_RebindSublayout(tv->tree.itemLayout, &displayItem);
     Ttk_LayoutSize(tv->tree.itemLayout, 0, &unused, &tv->tree.rowHeight);
@@ -2164,6 +2165,7 @@ static void PrepareItem(
     Ttk_Style style = Ttk_LayoutStyle(tv->core.layout);
 
     Ttk_TagSetDefaults(tv->tree.tagTable, style, displayItem);
+    displayItem->paddingObj = NULL; /* Override so widget padding isn't used */
     OverrideStriped(tv, item, displayItem);
     Ttk_TagSetValues(tv->tree.tagTable, item->tagset, displayItem);
     OverrideStriped(tv, item, displayItem);
@@ -4685,6 +4687,7 @@ static void TreeitemIndicatorSize(
 
     Tk_GetPixelsFromObj(NULL, tkwin, indicator->sizeObj, &size);
     if (size % 2 == 0) --size;	/* An odd size is better for the indicator. */
+
     Ttk_GetPaddingFromObj(NULL, tkwin, indicator->marginsObj, &margins);
 
     *widthPtr = size + Ttk_PaddingWidth(margins);

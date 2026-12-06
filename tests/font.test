@@ -81,9 +81,12 @@ proc psfontname {name} {
 
 set defaultfontlist [font names]
 
+# Beware that on Windows "Courier" is not regarded as a fixed font (at all sizes).
+# Therefore, on win32 use TkFixedFont, which currently translates to "Courier New".
+# See ticket #deca13e833.
 switch [tk windowingsystem] {
     x11		{set fixed "TkFixedFont"}
-    win32	{set fixed "courier 12"}
+    win32	{set fixed "TkFixedFont"}
     aqua	{set fixed "monaco 9"}
 }
 
@@ -328,6 +331,25 @@ test font-6.7 {font command: create: already exists} -setup {
 } -cleanup {
     font delete xyz
 } -returnCodes error -result {named font "xyz" already exists}
+
+test font-6.8 {font command: create: unused font cached under the name} -body {
+    set x [font actual font-6.8_font -underline]
+    font create font-6.8_font -underline 1
+    list $x [font actual font-6.8_font -underline]
+} -cleanup {
+    font delete font-6.8_font
+} -result {0 1}
+test font-6.9 {font command: create: font used by a widget before it was created, bug c81e0ccee2} -setup {
+    destroy .l
+} -body {
+    label .l -font font-6.9_font -text LARGE
+    set x [font actual [.l cget -font] -underline]
+    font create font-6.9_font -underline 1
+    list $x [font actual [.l cget -font] -underline]
+} -cleanup {
+    destroy .l
+    font delete font-6.9_font
+} -result {0 1}
 
 test font-7.1 {font command: delete: arguments} -body {
     # (objc < 3)
@@ -654,6 +676,7 @@ test font-15.2 {Tk_AllocFontFromObj - discard stale font} -constraints {
     set x [font create font-15.2_font -family Times -size 16]
     button .b1 -font $x
     destroy .b1
+    update idletasks
     lappend result [testfont counts $x]
     button .b2 -font $x
     lappend result [testfont counts $x]
@@ -805,10 +828,29 @@ test font-17.1 {Tk_FreeFontFromObj - reference counts} -constraints {
     destroy .b2
     lappend result [testfont counts $x]
     destroy .b3
+    update idletasks
     lappend result [testfont counts $x]
 } -cleanup {
     font delete font-17.1_font
 } -result {{{3 1}} {{2 1}} {{1 1}} {}}
+test font-17.1.1 {Tk_FreeFont - unused font is kept until idle time} -constraints {
+    testfont
+} -setup {
+    destroy .b1
+    set result {}
+} -body {
+    set x [font create font-17.2_font -family Courier -size 12]
+    button .b1 -font $x
+    destroy .b1
+    lappend result [testfont counts $x]
+    button .b1 -font $x
+    lappend result [testfont counts $x]
+    destroy .b1
+    update idletasks
+    lappend result [testfont counts $x]
+} -cleanup {
+    font delete font-17.2_font
+} -result {{{0 1}} {{1 1}} {}}
 test font-17.2 {Tk_FreeFont procedure: one ref} -setup {
     destroy .t.f
     pack [label .t.f]
@@ -855,6 +897,7 @@ test font-17.5 {Tk_FreeFont procedure: named font} -setup {
     font delete xyz
     set x [font actual xyz -underline]
     destroy .t.f
+    update idletasks
     list [font actual xyz -underline] $x
 } -result {0 1}
 test font-17.6 {Tk_FreeFont procedure: named font not deleted yet} -setup {
@@ -892,6 +935,7 @@ test font-18.1 {FreeFontObjProc} -constraints testfont -setup {
     set z 32
     lappend result [testfont counts [list $f 50]]
     destroy .b1
+    update idletasks
     lappend result [testfont counts [list $f 50]]
     set y bogus
     return $result
@@ -2637,6 +2681,55 @@ test font-47.3 {Bug 3049518 - Label} -body {
     destroy $l
     unset -nocomplain ::results
 } -result {{1 1} {1 1} {1 1} {1 1}}
+
+test font-47.4 {named font changed while used on another display, Bug 483387} -constraints {
+    altDisplay
+} -setup {
+    catch {font delete xyz}
+} -body {
+    font create xyz
+    toplevel .t2 -screen $env(TK_ALT_DISPLAY)
+    pack [button .t2.b -font xyz -text xyz]
+    update
+    font configure xyz -size 20
+    update
+    font delete xyz
+    font create xyz
+    update
+    .t2.b cget -font
+} -cleanup {
+    destroy .t2
+    catch {font delete xyz}
+} -result xyz
+
+test font-49.4 {Bug c81e0ccee2 - define named font after use causes widget update} -setup {
+    # Be sure, fonts do not exist
+    catch {font delete F1}
+    catch {font delete F2}
+    # Get a measurement of the Widget size as normal
+    font create F1 -family Helvetica -size 100
+    label .l -font F1 -text LARGE
+    pack .l
+    update
+    set W1 [winfo width .l]
+    destroy .l
+    font delete F1
+} -body {
+    # Create with undefined font, so default is used
+    label .l -font F2 -text LARGE
+    pack .l
+    update
+    # create the used font
+    # Within label widget, the default font should be replaced by this font
+    font create F2 -family Helvetica -size 100
+    update
+    # compare size, so check, if label got rescaled
+    set W2 [winfo width .l]
+    expr {$W1 == $W2}
+} -cleanup {
+    destroy .l
+    font delete F2
+} -result 1
 
 #
 # TESTFILE CLEANUP

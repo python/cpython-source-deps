@@ -1091,7 +1091,7 @@ Tk_SendObjCmd(
 	Tcl_SetObjResult(interp, Tcl_ObjPrintf(
 		"no application named \"%s\"", destName));
 	Tcl_SetErrorCode(interp, "TK", "LOOKUP", "APPLICATION", destName,
-		NULL);
+		(char *)NULL);
 	return TCL_ERROR;
     }
 
@@ -1168,11 +1168,13 @@ Tk_SendObjCmd(
     Tcl_GetTime(&timeout);
     timeout.sec += 2;
     while (!pending.gotResponse) {
-	if (!TkUnixDoOneXEvent(&timeout)) {
+	if (!TkUnixDoOneXEvent(&timeout) && !pending.gotResponse) {
 	    /*
 	     * An unusually long amount of time has elapsed during the
-	     * processing of a sent command. Check to make sure that the
-	     * target application still exists. If it does, reset the timeout.
+	     * processing of a sent command and no response came (it can also
+	     * come from AppendErrorProc while TkUnixDoOneXEvent waits). Check
+	     * to make sure that the target application still exists. If it
+	     * does, reset the timeout.
 	     */
 
 	    if (!ValidateName(pending.dispPtr, pending.target,
@@ -1777,6 +1779,9 @@ AppendPropCarefully(
 	    pendingPtr);
     XChangeProperty(display, window, property, XA_STRING, 8,
 	    PropModeAppend, (unsigned char *) value, length);
+    if (pendingPtr != NULL) {
+	XSync(display, False);
+    }
     Tk_DeleteErrorHandler(handler);
 }
 

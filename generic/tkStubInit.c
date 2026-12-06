@@ -62,6 +62,18 @@ doNothing(void)
 #   define TkpGetNativeAppBitmap ((Pixmap (*)(Display *, const char *, int *, int *))(void *)doNothing)
 #endif
 
+long
+Tk_GetUserInactiveTime(Display *dpy)
+{
+    long long inactive = TkGetUserInactiveTime(dpy);
+    if (inactive > LONG_MAX) {
+	inactive = LONG_MAX;
+    } else if (inactive < 0) {
+	inactive = -1;
+    }
+    return (long)inactive;
+}
+
 #ifdef _WIN32
 
 int
@@ -1169,7 +1181,7 @@ const TkStubs tkStubs = {
     Tk_InitConsoleChannels, /* 215 */
     0, /* 216 */
     Tk_CreateSmoothMethod, /* 217 */
-    0, /* 218 */
+    TkGetUserInactiveTime, /* 218 */
     0, /* 219 */
     Tk_GetDash, /* 220 */
     Tk_CreateOutline, /* 221 */
