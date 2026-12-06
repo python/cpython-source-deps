@@ -1067,7 +1067,11 @@ typedef struct Proc {
     CompiledLocal *lastLocalPtr;/* Pointer to the last allocated local
 				 * variable or NULL if none. This has frame
 				 * index (numCompiledLocals-1). */
+    int flags;			/* Miscellaneous bits of proc. */
 } Proc;
+
+#define PROC_CMD_OWNED		0x80
+
 
 /*
  * The type of functions called to process errors found during the execution
@@ -1540,8 +1544,8 @@ typedef void **TclHandle;
  *----------------------------------------------------------------
  */
 
-#define TCL_REG_BOSONLY 002000	/* Prepend \A to pattern so it only matches at
-				 * the beginning of the string. */
+#define TCL_REG_BOSONLY 002000	/* Allow pattern to match only at the
+				 * beginning of the string (implicit \A). */
 
 /*
  * These are a thin layer over TclpThreadKeyDataGet and TclpThreadKeyDataSet
@@ -2723,6 +2727,10 @@ typedef struct ListRep {
 	? ListObjSpanPtr(listObj_)->spanStart				\
 	: ListObjStorePtr(listObj_)->firstUsed)
 
+/* Returns element at specified index. No bounds checking! */
+#define ListObjIndex(listObj_, index_) \
+    (ListObjStorePtr(listObj_)->slots[ListObjStart(listObj_) + index_])
+
 /* Stores the element count and base address of this list's elements */
 #define ListObjGetElements(listObj_, objc_, objv_) \
     (((objv_) = &ListObjStorePtr(listObj_)->slots[ListObjStart(listObj_)]), \
@@ -2755,6 +2763,12 @@ typedef struct ListRep {
     (((listObj_)->bytes == NULL)					\
 	|| (ListObjStorePtr(listObj_)->flags & LISTSTORE_CANONICAL)	\
 	|| ListObjSpanPtr(listObj_) != NULL)
+
+/*
+ * Returns true/false depending on whether listObj_ is a native Tcl list.
+ */
+#define TclListObjIsNative(listObj_) \
+    TclHasInternalRep((listObj_), &tclListType)
 
 /*
  * Converts the Tcl_Obj to a list if it isn't one and stores the element
@@ -3460,6 +3474,8 @@ MODULE_SCOPE void	TclFinalizeThreadData(int quick);
 MODULE_SCOPE void	TclFinalizeThreadObjects(void);
 MODULE_SCOPE double	TclFloor(const void *a);
 MODULE_SCOPE void	TclFormatNaN(double value, char *buffer);
+MODULE_SCOPE int	TclFormatDouble(char *buffer, size_t size,
+			    const char *format, double value);
 MODULE_SCOPE int	TclFSFileAttrIndex(Tcl_Obj *pathPtr,
 			    const char *attributeName, int *indexPtr);
 MODULE_SCOPE Tcl_Obj *	TclFSJoinPathHelper(Tcl_Obj *pathPtr, Tcl_Size objc,
@@ -3529,7 +3545,6 @@ MODULE_SCOPE Tcl_Obj *	TclLindexList(Tcl_Interp *interp,
 			    Tcl_Obj *listPtr, Tcl_Obj *argPtr);
 MODULE_SCOPE Tcl_Obj *	TclLindexFlat(Tcl_Interp *interp, Tcl_Obj *listPtr,
 			    Tcl_Size indexCount, Tcl_Obj *const indexArray[]);
-MODULE_SCOPE Tcl_Obj *	TclListObjGetElement(Tcl_Obj *listObj, Tcl_Size index);
 /* TIP #280 */
 MODULE_SCOPE void	TclListLines(Tcl_Obj *listObj, Tcl_Size line, Tcl_Size n,
 			    Tcl_Size *lines, Tcl_Obj *const *elems);
@@ -3654,6 +3669,7 @@ MODULE_SCOPE void *	TclThreadStorageKeyGet(Tcl_ThreadDataKey *keyPtr);
 MODULE_SCOPE void	TclThreadStorageKeySet(Tcl_ThreadDataKey *keyPtr,
 			    void *data);
 MODULE_SCOPE TCL_NORETURN void TclpThreadExit(int status);
+MODULE_SCOPE const char *TclpGetCStackLimit(void);
 MODULE_SCOPE void	TclRememberCondition(Tcl_Condition *mutex);
 MODULE_SCOPE void	TclRememberJoinableThread(Tcl_ThreadId id);
 MODULE_SCOPE void	TclRememberMutex(Tcl_Mutex *mutex);
@@ -4330,8 +4346,17 @@ TclScaleTime(
 	}								\
     }
 
-#if TCL_THREADS && !defined(USE_THREAD_ALLOC)
-#   define USE_THREAD_ALLOC 1
+/*
+ * The threaded allocator is the default in threaded builds. Compile with
+ * -DUSE_THREAD_ALLOC=0 to use the system malloc() instead. [Bug 31294d48ef]
+ */
+
+#if !defined(USE_THREAD_ALLOC)
+#   if TCL_THREADS
+#	define USE_THREAD_ALLOC 1
+#   endif
+#elif !USE_THREAD_ALLOC
+#   undef USE_THREAD_ALLOC
 #endif
 
 #if defined(PURIFY)
@@ -4445,6 +4470,16 @@ MODULE_SCOPE Tcl_Mutex	tclObjMutex;
 #else /* TCL_MEM_DEBUG */
 MODULE_SCOPE void	TclDbInitNewObj(Tcl_Obj *objPtr, const char *file,
 			    int line);
+
+/*
+ * Tcl_DbCkfree fills freed memory with TCL_FREED_BYTE, so the reference count
+ * of a freed structure reads as TCL_FREED_REFCOUNT, that byte repeated over
+ * the width of size_t. A real reference count never gets that high. The high
+ * bit makes it negative as a signed count. [Bug 7e3f26c748]
+ */
+
+# define TCL_FREED_BYTE 0xE8
+# define TCL_FREED_REFCOUNT ((size_t)-1 / 0xFF * TCL_FREED_BYTE)
 
 # define TclDbNewObj(objPtr, file, line) \
     do { \
